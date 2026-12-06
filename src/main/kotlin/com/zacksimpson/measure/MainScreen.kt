@@ -182,7 +182,7 @@ class MainScreen(sealedActivity: SealedLightActivity) :
                 DisplayRow(
                     value = display,
                     onBackspace = viewModel::backspace,
-                    onLongPress = { navigateTo(screenFactory = { ResultActionsScreen(it, display) }) },
+                    onLongPress = { navigateTo(screenFactory = { ResultActionsScreen(it) }) },
                     modifier = Modifier.weight(1f),
                 )
                 CalculatorRow(

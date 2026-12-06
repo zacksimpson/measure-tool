@@ -346,7 +346,6 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
                             screenFactory = {
                                 ResultActionsScreen(
                                     it,
-                                    renderEntryDisplay(display),
                                     extraAction = toggleLabel?.let { label ->
                                         ResultExtraAction(label, onClick = viewModel::toggleRawUnit)
                                     },

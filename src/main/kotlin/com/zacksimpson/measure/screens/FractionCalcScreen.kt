@@ -217,7 +217,7 @@ class FractionCalcScreen(sealedActivity: SealedLightActivity) :
                     value = renderEntryDisplay(display),
                     onBackspace = viewModel::backspace,
                     onLongPress = {
-                        navigateTo(screenFactory = { ResultActionsScreen(it, renderEntryDisplay(display)) })
+                        navigateTo(screenFactory = { ResultActionsScreen(it) })
                     },
                     modifier = Modifier.weight(1f),
                 )
