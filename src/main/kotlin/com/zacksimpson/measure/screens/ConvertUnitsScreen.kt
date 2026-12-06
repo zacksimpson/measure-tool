@@ -71,6 +71,11 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
     private val _toUnit = MutableStateFlow(LengthUnit.FOOT)
     val toUnit: StateFlow<LengthUnit> = _toUnit.asStateFlow()
 
+    // the unit a converted number is in, fixed at the moment it was converted so
+    // picking a different unit afterward doesn't relabel it. null while typing.
+    private val _resultUnit = MutableStateFlow<LengthUnit?>(null)
+    val resultUnit: StateFlow<LengthUnit?> = _resultUnit.asStateFlow()
+
     fun setFromUnit(unit: LengthUnit) {
         _fromUnit.value = unit
     }
@@ -92,12 +97,14 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
             else -> current + digit
         }
         if (next.length > MAX_DISPLAY_LENGTH) return
+        if (startingNewEntry) _resultUnit.value = null
         _display.value = next
         startingNewEntry = false
     }
 
     fun inputDecimal() {
         if (startingNewEntry) {
+            _resultUnit.value = null
             _display.value = "0."
             startingNewEntry = false
             return
@@ -116,17 +123,21 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
         val trimmed = _display.value.dropLast(1)
         _display.value = if (trimmed.isEmpty()) "0" else trimmed
         startingNewEntry = _display.value == "0"
+        if (startingNewEntry) _resultUnit.value = null
     }
 
     fun clear() {
         startingNewEntry = true
+        _resultUnit.value = null
         _display.value = "0"
     }
 
     fun convert() {
         val value = _display.value.toDoubleOrNull() ?: 0.0
-        val meters = value * _fromUnit.value.metersPerUnit
+        val source = _resultUnit.value ?: _fromUnit.value
+        val meters = value * source.metersPerUnit
         _display.value = formatValue(meters / _toUnit.value.metersPerUnit)
+        _resultUnit.value = if (_display.value == "Error") null else _toUnit.value
         startingNewEntry = true
         if (_display.value != "Error") {
             viewModelScope.launch { historyRepo.record(_display.value) }
@@ -169,6 +180,13 @@ class ConvertUnitsScreen(sealedActivity: SealedLightActivity) :
         val display by viewModel.display.collectAsState()
         val fromUnit by viewModel.fromUnit.collectAsState()
         val toUnit by viewModel.toUnit.collectAsState()
+        val resultUnit by viewModel.resultUnit.collectAsState()
+        val shownUnit = when {
+            display == "Error" -> null
+            resultUnit != null -> resultUnit
+            display == "0" -> null
+            else -> fromUnit
+        }
 
         LightTheme(colors = themeColors) {
             Column(
@@ -177,7 +195,7 @@ class ConvertUnitsScreen(sealedActivity: SealedLightActivity) :
                     .background(LightThemeTokens.colors.background),
             ) {
                 DisplayRow(
-                    value = display,
+                    value = if (shownUnit == null) display else "$display ${shownUnit.shortLabel}",
                     onBackspace = viewModel::backspace,
                     onLongPress = { navigateTo(screenFactory = { ResultActionsScreen(it) }) },
                     modifier = Modifier.weight(1f),
