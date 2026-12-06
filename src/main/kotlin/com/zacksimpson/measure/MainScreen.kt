@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -158,7 +157,6 @@ class MainScreenViewModel(private val historyRepo: CalcHistoryRepository) : Ligh
     }
 }
 
-@InitialScreen
 class MainScreen(sealedActivity: SealedLightActivity) :
     LightScreen<Unit, MainScreenViewModel>(sealedActivity) {
 

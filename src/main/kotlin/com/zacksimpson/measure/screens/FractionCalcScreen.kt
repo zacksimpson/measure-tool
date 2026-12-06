@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
+import com.thelightphone.sdk.InitialScreen
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
@@ -193,6 +194,7 @@ class FractionCalcScreenViewModel(private val historyRepo: CalcHistoryRepository
     }
 }
 
+@InitialScreen
 class FractionCalcScreen(sealedActivity: SealedLightActivity) :
     LightScreen<Unit, FractionCalcScreenViewModel>(sealedActivity) {
 

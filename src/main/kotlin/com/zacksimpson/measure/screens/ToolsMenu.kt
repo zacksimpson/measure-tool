@@ -7,8 +7,8 @@ import com.zacksimpson.measure.MainScreen
 // duplicated per screen since, unlike the calculator grids, this content and
 // routing never differs by which screen opened it.
 private val toolOptions = listOf(
-    ViewOption("standard", "Standard"),
     ViewOption("fraction-calc", "Fraction Calc"),
+    ViewOption("standard", "Standard"),
     ViewOption("carpentry-calc", "Carpentry Calc"),
     ViewOption("convert-units", "Convert Units"),
     ViewOption("ruler", "Ruler"),
