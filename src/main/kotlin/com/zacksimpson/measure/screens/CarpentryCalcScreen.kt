@@ -99,6 +99,18 @@ private fun renderEntryDisplay(raw: String): String {
     return sign + joinMixedNumber(whole, fractionPart)
 }
 
+// what's on screen: a typed entry always ends in a unit mark (inches unless it
+// stops right after the feet mark), a finished result already carries its own, and
+// a bare 0 or a ratio shows none.
+private fun renderDisplay(raw: String, isRatio: Boolean): String {
+    val rendered = renderEntryDisplay(raw)
+    val isTypedEntry = !isRatio && rendered != "0" && raw.all { it.isDigit() || it in "-',/" }
+    if (!isTypedEntry) return rendered
+    val feetIndex = rendered.indexOf("'")
+    val endsAtFeet = feetIndex >= 0 && rendered.substring(feetIndex + 1).isEmpty()
+    return if (endsAtFeet) rendered else rendered + "\""
+}
+
 class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepository) : LightViewModel<Unit>() {
 
     private var accumulator: Fraction? = null
@@ -116,6 +128,16 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     private val _display = MutableStateFlow("0")
     val display: StateFlow<String> = _display.asStateFlow()
 
+    // true while the display is a length divided by a length, a plain ratio that
+    // never shows a unit. anything typed after it is a length again.
+    private val _isRatio = MutableStateFlow(false)
+    val isRatio: StateFlow<Boolean> = _isRatio.asStateFlow()
+
+    private fun setEntry(text: String) {
+        _display.value = text
+        _isRatio.value = false
+    }
+
     fun inputDigit(digit: String) {
         val current = _display.value
         val next = when {
@@ -123,19 +145,19 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
             else -> current + digit
         }
         if (next.length > MAX_DISPLAY_LENGTH) return
-        _display.value = next
+        setEntry(next)
         startingNewEntry = false
     }
 
     fun inputSlash() {
         if (startingNewEntry) {
-            _display.value = "0/"
+            setEntry("0/")
             startingNewEntry = false
             return
         }
         if (_display.value.length >= MAX_DISPLAY_LENGTH) return
         if (!_display.value.contains("/")) {
-            _display.value += "/"
+            setEntry(_display.value + "/")
         }
     }
 
@@ -143,13 +165,13 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     // e.g. "12" + fra + "3" + "/" + "4" builds "12,3/4" (twelve and three quarters).
     fun inputMixedSeparator() {
         if (startingNewEntry) {
-            _display.value = "0,"
+            setEntry("0,")
             startingNewEntry = false
             return
         }
         if (_display.value.length >= MAX_DISPLAY_LENGTH) return
         if (!_display.value.contains(",") && !_display.value.contains("/")) {
-            _display.value += ","
+            setEntry(_display.value + ",")
         }
     }
 
@@ -157,13 +179,13 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     // fraction markers, e.g. "3" + ft + "4" + fra + "1" + "/" + "2" builds "3'4,1/2".
     fun inputFeetMarker() {
         if (startingNewEntry) {
-            _display.value = "0'"
+            setEntry("0'")
             startingNewEntry = false
             return
         }
         if (_display.value.length >= MAX_DISPLAY_LENGTH) return
         if (!_display.value.contains("'") && !_display.value.contains(",") && !_display.value.contains("/")) {
-            _display.value += "'"
+            setEntry(_display.value + "'")
         }
     }
 
@@ -172,7 +194,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         if (current == "0") return
         val next = if (current.startsWith("-")) current.removePrefix("-") else "-$current"
         if (next.length > MAX_DISPLAY_LENGTH) return
-        _display.value = next
+        setEntry(next)
     }
 
     fun backspace() {
@@ -181,7 +203,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
             return
         }
         val trimmed = _display.value.dropLast(1)
-        _display.value = if (trimmed.isEmpty() || trimmed == "-") "0" else trimmed
+        setEntry(if (trimmed.isEmpty() || trimmed == "-") "0" else trimmed)
         startingNewEntry = _display.value == "0"
     }
 
@@ -190,7 +212,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         accumulatorDimension = 1
         pendingOperator = null
         startingNewEntry = true
-        _display.value = "0"
+        setEntry("0")
     }
 
     fun setOperator(operator: Operator) {
@@ -204,6 +226,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         pendingOperator = operator
         startingNewEntry = true
         _display.value = formatValue(accumulator ?: current, accumulatorDimension)
+        _isRatio.value = accumulatorDimension == 0
     }
 
     fun equals() {
@@ -214,6 +237,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         lastResult = result
         lastResultDimension = dimension
         _display.value = formatValue(result, dimension)
+        _isRatio.value = dimension == 0
         accumulator = null
         accumulatorDimension = 1
         pendingOperator = null
@@ -330,6 +354,7 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
         val display by viewModel.display.collectAsState()
+        val isRatio by viewModel.isRatio.collectAsState()
 
         LightTheme(colors = themeColors) {
             Column(
@@ -338,7 +363,7 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
                     .background(LightThemeTokens.colors.background),
             ) {
                 DisplayRow(
-                    value = renderEntryDisplay(display),
+                    value = renderDisplay(display, isRatio),
                     onBackspace = viewModel::backspace,
                     onLongPress = {
                         val toggleLabel = viewModel.unitToggleLabel()
