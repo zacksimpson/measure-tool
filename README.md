@@ -35,7 +35,7 @@ Add this to the bottom of `light-sdk`'s `settings.gradle.kts` (local-only, do no
 
 ```kotlin
 include(":measure")
-project(":measure").projectDir = file("/Users/zacksimpson/Dev/measure-tool")
+project(":measure").projectDir = file("/Users/zacksimpson/Dev/measure-tool/tool")
 ```
 
 Then from inside the `light-sdk` checkout:

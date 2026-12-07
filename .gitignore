@@ -1,0 +1,13 @@
+# gradle / android build output
+build/
+.gradle/
+*.apk
+*.aab
+
+# ide
+.idea/
+*.iml
+local.properties
+
+# macos
+.DS_Store
