@@ -41,6 +41,9 @@ private const val TOP_MARGIN_PX = 0f
 private const val BOTTOM_MARGIN_PX = 0f
 private const val LABEL_GAP_PX = 10f
 
+// the unit names sit well clear of the tick labels, toward the middle than the numbers.
+private const val UNIT_NUDGE_PX = 110f
+
 // no bottom bar here (it would eat into the ruler's length), so the LIST icon is
 // placed by hand at the exact spot the bar used to put a close icon, measured off
 // a screenshot: a 2-grid-unit icon centered at (539.5, 1159.5) raw px.
@@ -120,10 +123,10 @@ class RulerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>
                     val cmPx = pxPerMm * 10f
                     val unitY = (((size.height / 2f) / cmPx).toInt() + 0.5f) * cmPx + unitPaint.textSize / 3f
                     drawIntoCanvas { canvas ->
-                        canvas.nativeCanvas.drawText("cm", 65f + LABEL_GAP_PX, unitY, unitPaint)
+                        canvas.nativeCanvas.drawText("cm", 65f + LABEL_GAP_PX + UNIT_NUDGE_PX, unitY, unitPaint)
                         canvas.nativeCanvas.drawText(
                             "in",
-                            size.width - 65f - LABEL_GAP_PX - unitPaint.measureText("in"),
+                            size.width - 65f - LABEL_GAP_PX - UNIT_NUDGE_PX - unitPaint.measureText("in"),
                             unitY,
                             unitPaint,
                         )

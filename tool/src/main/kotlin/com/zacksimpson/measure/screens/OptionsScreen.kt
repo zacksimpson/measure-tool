@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.thelightphone.sdk.SealedLightActivity
@@ -17,6 +19,7 @@ import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightGrid
 import com.thelightphone.sdk.ui.LightIcons
+import com.thelightphone.sdk.ui.LightSurfaceScheme
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
@@ -24,6 +27,8 @@ import com.thelightphone.sdk.ui.LightThemeController
 import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
+import com.zacksimpson.measure.R
+import com.zacksimpson.measure.data.CalcHistoryRepository
 
 data class ViewOption(val key: String, val label: String)
 
@@ -88,6 +93,13 @@ class OptionsScreen(
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
 
+        val history by remember { CalcHistoryRepository(lightContext.dataStore).entries }
+            .collectAsState(initial = emptyList())
+        val historyIcon = if (LightThemeTokens.surfaceScheme == LightSurfaceScheme.Dark) {
+            R.drawable.ic_history_white
+        } else {
+            R.drawable.ic_history_black
+        }
         val heightUnits = LightGrid.HEIGHT - if (showSettings) BottomBarUnits else 0f
         val shiftUnits = if (showSettings) MenuShiftDownUnits else 0f
 
@@ -120,9 +132,15 @@ class OptionsScreen(
                 }
                 if (showSettings) {
                     LightBottomBar(
-                        // empty slots keep the gear on the right
+                        // history on the left, gear on the right
                         items = listOf(
-                            null,
+                            LightBarButton.Icon(
+                                painter = painterResource(historyIcon),
+                                onClick = { navigateTo(screenFactory = { CalcHistoryScreen(it, history) }) },
+                                // this icon fills its box edge to edge, unlike LightIcons
+                                sizeUnits = 2f,
+                                contentDescription = "History",
+                            ),
                             null,
                             LightBarButton.LightIcon(
                                 icon = LightIcons.SETTINGS,
