@@ -35,10 +35,10 @@ import com.thelightphone.sdk.ui.lightClickable
 // metric on the left (mm, cm labeled), imperial on the right (1/16", in labeled).
 private const val PHYSICAL_Y_DPI = 410.7f
 
-// both ends have a 60px-radius hardware corner clip (see dumpsys display), so ticks
-// stop short of it on both ends instead of reserving a bottom bar's fixed height.
-private const val TOP_MARGIN_PX = 70f
-private const val BOTTOM_MARGIN_PX = 70f
+// the ruler runs the full height, zero on the top edge. the 60px-radius hardware
+// corners just clip whatever ticks reach into them.
+private const val TOP_MARGIN_PX = 0f
+private const val BOTTOM_MARGIN_PX = 0f
 private const val LABEL_GAP_PX = 10f
 
 // no bottom bar here (it would eat into the ruler's length), so the LIST icon is
@@ -104,7 +104,7 @@ class RulerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>
                                 canvas.nativeCanvas.drawText(
                                     label,
                                     slotCenter - labelWidth / 2f,
-                                    y + labelPaint.textSize / 3f,
+                                    (y + labelPaint.textSize / 3f).coerceIn(labelPaint.textSize * 0.8f, size.height - labelPaint.textSize * 0.15f),
                                     labelPaint,
                                 )
                             }
@@ -141,7 +141,7 @@ class RulerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>
                                 canvas.nativeCanvas.drawText(
                                     label,
                                     slotCenter - labelWidth / 2f,
-                                    y + labelPaint.textSize / 3f,
+                                    (y + labelPaint.textSize / 3f).coerceIn(labelPaint.textSize * 0.8f, size.height - labelPaint.textSize * 0.15f),
                                     labelPaint,
                                 )
                             }
