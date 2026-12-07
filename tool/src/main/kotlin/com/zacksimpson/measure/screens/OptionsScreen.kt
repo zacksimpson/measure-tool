@@ -45,6 +45,9 @@ private const val SafetyMarginUnits = 0.5f
 // room the bottom bar takes when it's showing, so the list sizes itself to what's left.
 private const val BottomBarUnits = 4.5f
 
+// the menu sits a little lower than centered when the bar is showing.
+private const val MenuShiftDownUnits = 1f
+
 // longer lists give up padding before they give up the tuned item spacing, so
 // every option list in the app reads with the same gap between rows regardless
 // of how many rows there are. splits whatever's left evenly top and bottom.
@@ -86,6 +89,7 @@ class OptionsScreen(
         val themeColors by LightThemeController.colors.collectAsState()
 
         val heightUnits = LightGrid.HEIGHT - if (showSettings) BottomBarUnits else 0f
+        val shiftUnits = if (showSettings) MenuShiftDownUnits else 0f
 
         LightTheme(colors = themeColors) {
             Column(
@@ -98,8 +102,8 @@ class OptionsScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(
-                            top = topPaddingUnits(options.size, heightUnits).gridUnitsAsDp(),
-                            bottom = bottomPaddingUnits(options.size, heightUnits).gridUnitsAsDp(),
+                            top = (topPaddingUnits(options.size, heightUnits) + shiftUnits).gridUnitsAsDp(),
+                            bottom = (bottomPaddingUnits(options.size, heightUnits) - shiftUnits).coerceAtLeast(0f).gridUnitsAsDp(),
                         ),
                     verticalArrangement = Arrangement.spacedBy(itemSpacingUnits(options.size, heightUnits).gridUnitsAsDp()),
                 ) {
@@ -116,7 +120,10 @@ class OptionsScreen(
                 }
                 if (showSettings) {
                     LightBottomBar(
+                        // empty slots keep the gear on the right
                         items = listOf(
+                            null,
+                            null,
                             LightBarButton.LightIcon(
                                 icon = LightIcons.SETTINGS,
                                 onClick = { navigateTo(screenFactory = { SettingsScreen(it) }) },
