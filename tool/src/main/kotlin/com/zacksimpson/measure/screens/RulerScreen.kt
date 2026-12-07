@@ -42,7 +42,7 @@ private const val BOTTOM_MARGIN_PX = 0f
 private const val LABEL_GAP_PX = 10f
 
 // the unit names sit well clear of the tick labels, toward the middle than the numbers.
-private const val UNIT_NUDGE_PX = 110f
+private const val UNIT_NUDGE_PX = 170f
 
 // no bottom bar here (it would eat into the ruler's length), so the LIST icon is
 // placed by hand at the exact spot the bar used to put a close icon, measured off
