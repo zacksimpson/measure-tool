@@ -67,6 +67,9 @@ class RulerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>
         // widest digit's width, so every label centers in the same slot instead
         // of sitting flush against the tick, where a wide glyph like "0" reads as
         // sticking out further than a narrow one like "1".
+        val unitPaint = remember(labelPaint) {
+            Paint(labelPaint).apply { textSize = labelPaint.textSize * 0.8f }
+        }
         val digitSlotWidth = remember(labelPaint) { (0..9).maxOf { labelPaint.measureText(it.toString()) } }
 
         val density = LocalDensity.current
@@ -110,6 +113,20 @@ class RulerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Unit>
                             }
                         }
                         mm++
+                    }
+
+                    // unit names sit about mid-screen, in the gap between two number labels so
+                    // they never read as one of them.
+                    val cmPx = pxPerMm * 10f
+                    val unitY = (((size.height / 2f) / cmPx).toInt() + 0.5f) * cmPx + unitPaint.textSize / 3f
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawText("cm", 65f + LABEL_GAP_PX, unitY, unitPaint)
+                        canvas.nativeCanvas.drawText(
+                            "in",
+                            size.width - 65f - LABEL_GAP_PX - unitPaint.measureText("in"),
+                            unitY,
+                            unitPaint,
+                        )
                     }
 
                     var sixteenth = 0
