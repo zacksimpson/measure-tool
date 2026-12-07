@@ -13,7 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
+import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightBottomBar
 import com.thelightphone.sdk.ui.LightGrid
+import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
@@ -39,30 +42,33 @@ private const val ShortListMaxCount = 4
 private const val ItemHeightUnits = 2.35f
 private const val SafetyMarginUnits = 0.5f
 
+// room the bottom bar takes when it's showing, so the list sizes itself to what's left.
+private const val BottomBarUnits = 4.5f
+
 // longer lists give up padding before they give up the tuned item spacing, so
 // every option list in the app reads with the same gap between rows regardless
 // of how many rows there are. splits whatever's left evenly top and bottom.
 // coerced to 0 rather than going negative, so a list long enough to eat the
 // entire budget just sits flush instead of overlapping itself.
-private fun paddingBudgetUnits(itemCount: Int): Float {
+private fun paddingBudgetUnits(itemCount: Int, heightUnits: Float): Float {
     val contentHeight = itemCount * ItemHeightUnits + (itemCount - 1) * MaxItemSpacingUnits
-    return (LightGrid.HEIGHT - contentHeight - SafetyMarginUnits).coerceAtLeast(0f)
+    return (heightUnits - contentHeight - SafetyMarginUnits).coerceAtLeast(0f)
 }
 
-private fun topPaddingUnits(itemCount: Int): Float =
-    if (itemCount <= ShortListMaxCount) TunedTopPaddingUnits else paddingBudgetUnits(itemCount) / 2f
+private fun topPaddingUnits(itemCount: Int, heightUnits: Float): Float =
+    if (itemCount <= ShortListMaxCount) TunedTopPaddingUnits else paddingBudgetUnits(itemCount, heightUnits) / 2f
 
-private fun bottomPaddingUnits(itemCount: Int): Float =
-    if (itemCount <= ShortListMaxCount) TunedBottomPaddingUnits else paddingBudgetUnits(itemCount) / 2f
+private fun bottomPaddingUnits(itemCount: Int, heightUnits: Float): Float =
+    if (itemCount <= ShortListMaxCount) TunedBottomPaddingUnits else paddingBudgetUnits(itemCount, heightUnits) / 2f
 
 // no scrolling, ever: this never shows a list longer than one screen can hold.
 // item spacing only shrinks below the tuned 2.25 units if a list ever grows long
 // enough that even zero padding wouldn't fit it otherwise. LightGrid.HEIGHT is a
 // width-based unit here like everywhere else in this screen, valid because the
 // LP3's fixed 1080x1240 resolution makes one width unit equal one height unit in px.
-private fun itemSpacingUnits(itemCount: Int): Float {
+private fun itemSpacingUnits(itemCount: Int, heightUnits: Float): Float {
     if (itemCount <= 1) return MaxItemSpacingUnits
-    val budget = LightGrid.HEIGHT - topPaddingUnits(itemCount) - bottomPaddingUnits(itemCount) - SafetyMarginUnits
+    val budget = heightUnits - topPaddingUnits(itemCount, heightUnits) - bottomPaddingUnits(itemCount, heightUnits) - SafetyMarginUnits
     val fitSpacing = (budget - itemCount * ItemHeightUnits) / (itemCount - 1)
     return minOf(MaxItemSpacingUnits, fitSpacing)
 }
@@ -71,31 +77,51 @@ private fun itemSpacingUnits(itemCount: Int): Float {
 class OptionsScreen(
     sealedActivity: SealedLightActivity,
     private val options: List<ViewOption>,
+    // the tools menu shows a settings gear along the bottom, pickers don't.
+    private val showSettings: Boolean = false,
 ) : SimpleLightScreen<String>(sealedActivity) {
 
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
 
+        val heightUnits = LightGrid.HEIGHT - if (showSettings) BottomBarUnits else 0f
+
         LightTheme(colors = themeColors) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(LightThemeTokens.colors.background)
-                    .padding(
-                        top = topPaddingUnits(options.size).gridUnitsAsDp(),
-                        bottom = bottomPaddingUnits(options.size).gridUnitsAsDp(),
-                    ),
-                verticalArrangement = Arrangement.spacedBy(itemSpacingUnits(options.size).gridUnitsAsDp()),
+                    .background(LightThemeTokens.colors.background),
             ) {
-                options.forEach { option ->
-                    LightText(
-                        text = option.label,
-                        variant = LightTextVariant.Heading,
-                        align = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .lightClickable { goBack(option.key) },
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(
+                            top = topPaddingUnits(options.size, heightUnits).gridUnitsAsDp(),
+                            bottom = bottomPaddingUnits(options.size, heightUnits).gridUnitsAsDp(),
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(itemSpacingUnits(options.size, heightUnits).gridUnitsAsDp()),
+                ) {
+                    options.forEach { option ->
+                        LightText(
+                            text = option.label,
+                            variant = LightTextVariant.Heading,
+                            align = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .lightClickable { goBack(option.key) },
+                        )
+                    }
+                }
+                if (showSettings) {
+                    LightBottomBar(
+                        items = listOf(
+                            LightBarButton.LightIcon(
+                                icon = LightIcons.SETTINGS,
+                                onClick = { navigateTo(screenFactory = { SettingsScreen(it) }) },
+                            ),
+                        ),
                     )
                 }
             }

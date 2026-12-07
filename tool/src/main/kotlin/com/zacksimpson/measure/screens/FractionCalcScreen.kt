@@ -32,6 +32,7 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
 import com.zacksimpson.measure.data.PendingHistoryResult
+import com.zacksimpson.measure.data.SettingsRepository
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +85,15 @@ private fun renderEntryDisplay(raw: String): String {
     return sign + joinMixedNumber(whole, fractionPart)
 }
 
-class FractionCalcScreenViewModel(private val historyRepo: CalcHistoryRepository) : LightViewModel<Unit>() {
+class FractionCalcScreenViewModel(
+    private val historyRepo: CalcHistoryRepository,
+    settingsRepo: SettingsRepository,
+) : LightViewModel<Unit>() {
+
+    // first screen up, so the saved units setting is loaded before any other screen needs it.
+    init {
+        viewModelScope.launch { settingsRepo.load() }
+    }
 
     private var accumulator: Fraction? = null
     private var pendingOperator: Operator? = null
@@ -210,7 +219,10 @@ class FractionCalcScreen(sealedActivity: SealedLightActivity) :
         get() = FractionCalcScreenViewModel::class.java
 
     override fun createViewModel(): FractionCalcScreenViewModel =
-        FractionCalcScreenViewModel(CalcHistoryRepository(lightContext.dataStore))
+        FractionCalcScreenViewModel(
+            CalcHistoryRepository(lightContext.dataStore),
+            SettingsRepository(lightContext.dataStore),
+        )
             .also { vm -> PendingHistoryResult.take()?.let(vm::loadResult) }
 
     @Composable

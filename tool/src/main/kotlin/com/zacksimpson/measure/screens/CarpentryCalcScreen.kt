@@ -31,6 +31,10 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
 import com.zacksimpson.measure.data.PendingHistoryResult
+import com.zacksimpson.measure.data.UnitSystem
+import com.zacksimpson.measure.data.UnitSystemSetting
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +46,9 @@ import kotlinx.coroutines.launch
 // bare number here always means inches, feet and inches are the whole point of
 // this screen, so folding/unit labeling doesn't need any opt-in.
 private const val MAX_DISPLAY_LENGTH = 10
+
+// finished results carry a unit mark on top of the digits, so they get a little more room.
+private const val MAX_RESULT_LENGTH = 12
 
 // sticky for the app session, not saved anywhere, resets on relaunch. once you ask
 // to see a result in the raw unit (inches/sq in/cu in) instead of the folded feet
@@ -77,6 +84,62 @@ private fun parseFraction(text: String): Fraction {
     return Fraction(if (negative) -totalNumerator else totalNumerator, inches.denominator)
 }
 
+// metric entry is centimeters with an optional leading meters part: "35.5", "2m",
+// "2m35.5". everything is held as exact centimeters (or cm^2, cm^3 for area/volume).
+private fun decimalToFraction(text: String): Fraction {
+    val value = text.toBigDecimalOrNull() ?: return Fraction(0, 1)
+    val scale = value.scale()
+    return if (scale > 0) {
+        Fraction(value.unscaledValue().toLong(), BigDecimal.TEN.pow(scale).toLong())
+    } else {
+        Fraction(value.toBigInteger().toLong(), 1)
+    }
+}
+
+// accepts typed entries and finished results alike ("2m35.5", "235.5cm", "2.5 m²").
+private fun parseMetric(text: String): Fraction {
+    val negative = text.startsWith("-")
+    var body = text.removePrefix("-").trim()
+    var scale = 1L
+    when {
+        body.endsWith("cm²") || body.endsWith("cm³") -> body = body.dropLast(3)
+        body.endsWith("m²") -> { body = body.dropLast(2); scale = 10_000L }
+        body.endsWith("m³") -> { body = body.dropLast(2); scale = 1_000_000L }
+        body.endsWith("cm") -> body = body.dropLast(2)
+    }
+    body = body.trim()
+    val meterIndex = body.indexOf("m")
+    val total = if (scale > 1L || meterIndex < 0) {
+        decimalToFraction(body.removeSuffix("m")).let { Fraction(it.numerator * scale, it.denominator) }
+    } else {
+        val meters = decimalToFraction(body.substring(0, meterIndex))
+        val cm = decimalToFraction(body.substring(meterIndex + 1))
+        Fraction(meters.numerator * 100 * cm.denominator + cm.numerator * meters.denominator, meters.denominator * cm.denominator)
+    }
+    return if (negative) Fraction(-total.numerator, total.denominator) else total
+}
+
+private fun plain(value: BigDecimal): String =
+    value.stripTrailingZeros().toPlainString().let { if (it == "-0") "0" else it }
+
+// what's shown while typing a metric entry: the meters part keeps its "m", the
+// centimeters part gets "cm", and an empty or zero meters part drops out once
+// centimeters follow it.
+private fun renderMetricEntry(raw: String): String {
+    val sign = if (raw.startsWith("-")) "-" else ""
+    val body = raw.removePrefix(sign)
+    if (body.isEmpty()) return "0"
+    val meterIndex = body.indexOf("m")
+    if (meterIndex < 0) return "$sign${body}cm"
+    val meters = body.substring(0, meterIndex)
+    val cm = body.substring(meterIndex + 1)
+    return when {
+        cm.isEmpty() -> "$sign${meters}m"
+        meters.isEmpty() || meters == "0" -> "$sign${cm}cm"
+        else -> "$sign${meters}m${cm}cm"
+    }
+}
+
 // an empty (or "0") whole part is never meaningful (0 wholes + a fraction is just the
 // fraction), so drop it from what's shown while typing: "0,3/4" and "3',3/4" both
 // read as clean "3/4" / "3'3/4" instead of a stray leading/trailing "-".
@@ -106,7 +169,11 @@ private fun renderEntryDisplay(raw: String): String {
 // what's on screen: a typed entry always ends in a unit mark (inches unless it
 // stops right after the feet mark), a finished result already carries its own, and
 // a bare 0 or a ratio shows none.
-private fun renderDisplay(raw: String, isRatio: Boolean): String {
+private fun renderDisplay(raw: String, isRatio: Boolean, metric: Boolean = false): String {
+    if (metric) {
+        val isTyped = !isRatio && raw != "0" && raw != "-0" && raw.all { it.isDigit() || it in "-m." }
+        return if (isTyped) renderMetricEntry(raw) else raw
+    }
     val rendered = renderEntryDisplay(raw)
     val isTypedEntry = !isRatio && rendered != "0" && raw.all { it.isDigit() || it in "-',/" }
     if (!isTypedEntry) return rendered
@@ -116,6 +183,9 @@ private fun renderDisplay(raw: String, isRatio: Boolean): String {
 }
 
 class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepository) : LightViewModel<Unit>() {
+
+    // fixed for the life of the screen, set from the saved units setting.
+    val metric: Boolean = UnitSystemSetting.current == UnitSystem.METRIC
 
     private var accumulator: Fraction? = null
     // 1 = a length (default), 2 = an area, 3 = a volume, 0 = a unitless ratio.
@@ -193,6 +263,34 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         }
     }
 
+    // metric "m": marks the boundary between meters and centimeters, e.g. "2" + m + "35.5" builds "2m35.5".
+    fun inputMeterMarker() {
+        if (startingNewEntry) {
+            setEntry("0m")
+            startingNewEntry = false
+            return
+        }
+        if (_display.value.length >= MAX_DISPLAY_LENGTH) return
+        if (!_display.value.contains("m") && !_display.value.contains(".")) {
+            setEntry(_display.value + "m")
+        }
+    }
+
+    // metric decimal point, one allowed in the centimeters part.
+    fun inputDecimal() {
+        if (startingNewEntry) {
+            setEntry("0.")
+            startingNewEntry = false
+            return
+        }
+        if (_display.value.length >= MAX_DISPLAY_LENGTH) return
+        if (!_display.value.substringAfter("m").contains(".")) {
+            setEntry(_display.value + ".")
+        }
+    }
+
+    private fun parse(text: String): Fraction = if (metric) parseMetric(text) else parseFraction(text)
+
     fun toggleSign() {
         val current = _display.value
         if (current == "0") return
@@ -215,7 +313,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     // no unit marks at all means a plain number or ratio, so no unit gets added.
     fun loadResult(result: String) {
         _display.value = result
-        _isRatio.value = result.none { it in "'\"²³" }
+        _isRatio.value = result.none { it in "'\"²³mc" }
         startingNewEntry = true
     }
 
@@ -228,7 +326,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     }
 
     fun setOperator(operator: Operator) {
-        val current = parseFraction(_display.value)
+        val current = parse(_display.value)
         if (pendingOperator != null && !startingNewEntry) {
             accumulator = pendingOperator!!.apply(accumulator ?: Fraction(0, 1), current)
             accumulatorDimension = dimensionAfter(pendingOperator!!, accumulatorDimension)
@@ -243,9 +341,9 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
 
     fun equals() {
         val operator = pendingOperator ?: return
-        val current = parseFraction(_display.value)
+        val current = parse(_display.value)
         val expression = "${formatValue(accumulator ?: Fraction(0, 1), accumulatorDimension)} " +
-            "${operator.symbol} ${renderDisplay(_display.value, _isRatio.value)}"
+            "${operator.symbol} ${renderDisplay(_display.value, _isRatio.value, metric)}"
         val result = operator.apply(accumulator ?: Fraction(0, 1), current)
         val dimension = dimensionAfter(operator, accumulatorDimension)
         lastResult = result
@@ -266,9 +364,9 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     fun unitToggleLabel(): String? {
         val dimension = lastResultDimension.takeIf { lastResult != null } ?: return null
         val (rawUnit, foldedUnit) = when (dimension) {
-            1 -> "Inches" to "Feet"
-            2 -> "Square Inches" to "Square Feet"
-            3 -> "Cubic Inches" to "Cubic Feet"
+            1 -> if (metric) "Centimeters" to "Meters" else "Inches" to "Feet"
+            2 -> if (metric) "Square Centimeters" to "Square Meters" else "Square Inches" to "Square Feet"
+            3 -> if (metric) "Cubic Centimeters" to "Cubic Meters" else "Cubic Inches" to "Cubic Feet"
             else -> return null
         }
         return "Show in " + if (CarpentryUnitPreference.showRawUnit) foldedUnit else rawUnit
@@ -290,12 +388,45 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         Operator.ADD, Operator.SUBTRACT -> dimension
     }
 
+    // same idea in centimeters: decimals instead of fractions, meters once there's
+    // a full one (or m^2 / m^3 once there's a full one of those).
+    private fun formatMetric(value: Fraction, dimension: Int): String {
+        val exact = BigDecimal(value.numerator).divide(BigDecimal(value.denominator), 12, RoundingMode.HALF_UP)
+        val sign = if (exact.signum() < 0) "-" else ""
+        val size = exact.abs()
+
+        val result = when (dimension) {
+            0 -> sign + plain(size.setScale(4, RoundingMode.HALF_UP))
+            1 -> {
+                val cm = size.setScale(2, RoundingMode.HALF_UP)
+                val hundred = BigDecimal(100)
+                val meters = if (CarpentryUnitPreference.showRawUnit) BigDecimal.ZERO else cm.divideToIntegralValue(hundred)
+                val rest = cm.subtract(meters.multiply(hundred))
+                when {
+                    meters.signum() > 0 && rest.signum() == 0 -> "$sign${plain(meters)}m"
+                    meters.signum() > 0 -> "$sign${plain(meters)}m${plain(rest)}cm"
+                    else -> "$sign${plain(rest)}cm"
+                }
+            }
+            else -> {
+                val perMeter = BigDecimal(if (dimension == 2) 10_000 else 1_000_000)
+                val useMeters = !CarpentryUnitPreference.showRawUnit && size >= perMeter
+                val shown = if (useMeters) size.divide(perMeter).setScale(if (dimension == 2) 4 else 3, RoundingMode.HALF_UP)
+                else size.setScale(2, RoundingMode.HALF_UP)
+                val unit = (if (useMeters) "m" else "cm") + (if (dimension == 2) "²" else "³")
+                "$sign${plain(shown)} $unit"
+            }
+        }
+        return if (result.length <= MAX_RESULT_LENGTH) result else "Error"
+    }
+
     // fraction is always in raw inches for whatever dimension it's in (in, in^2,
     // or in^3), never pre-converted, so a chain of multiplies/divides stays exact
     // until this formats the final answer.
     private fun formatValue(fraction: Fraction, dimension: Int = 1): String {
         val reduced = fraction.reduced()
         if (reduced.denominator == 0L) return "Error"
+        if (metric) return formatMetric(reduced, dimension)
         val sign = if (reduced.numerator < 0) "-" else ""
 
         // dividing a length by a length is a plain ratio, not a measurement, so it
@@ -308,7 +439,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
                 whole == 0L -> "$sign$remainder/${reduced.denominator}"
                 else -> "$sign${joinMixedNumber(whole.toString(), "$remainder/${reduced.denominator}")}"
             }
-            return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
+            return if (result.length <= MAX_RESULT_LENGTH) result else "Error"
         }
 
         // multiplying or dividing lengths gives an area or volume, in square/cubic
@@ -333,7 +464,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
                 whole == 0L -> "$sign$scaledRemainder/${scaled.denominator}$suffix"
                 else -> "$sign${joinMixedNumber(whole.toString(), "$scaledRemainder/${scaled.denominator}")}$suffix"
             }
-            return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
+            return if (result.length <= MAX_RESULT_LENGTH) result else "Error"
         }
 
         // dimension 1: a length. folds into feet once >= 12 and always ends in a
@@ -351,7 +482,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
             inchesWhole == 0L -> "$sign$feetPrefix$remainder/${reduced.denominator}\""
             else -> "$sign${joinMixedNumber("$feetPrefix$inchesWhole", "$remainder/${reduced.denominator}")}\""
         }
-        return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
+        return if (result.length <= MAX_RESULT_LENGTH) result else "Error"
     }
 }
 
@@ -378,7 +509,7 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
                     .background(LightThemeTokens.colors.background),
             ) {
                 DisplayRow(
-                    value = renderDisplay(display, isRatio),
+                    value = renderDisplay(display, isRatio, viewModel.metric),
                     onBackspace = viewModel::backspace,
                     onLongPress = {
                         val toggleLabel = viewModel.unitToggleLabel()
@@ -399,7 +530,11 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
                     modifier = Modifier.weight(1f),
                     buttons = listOf(
                         CarpentryCalcButton.Label("C", onClick = viewModel::clear),
-                        CarpentryCalcButton.Label("ft", scale = 0.7f, onClick = viewModel::inputFeetMarker),
+                        CarpentryCalcButton.Label(
+                            text = if (viewModel.metric) "m" else "ft",
+                            scale = 0.7f,
+                            onClick = if (viewModel.metric) viewModel::inputMeterMarker else viewModel::inputFeetMarker,
+                        ),
                         CarpentryCalcButton.Label("±", onClick = viewModel::toggleSign),
                         CarpentryCalcButton.Label("÷") { viewModel.setOperator(Operator.DIVIDE) },
                     ),
@@ -434,17 +569,21 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
                 // "fra"/"/" share one key: it reads "fra" until the whole/numerator
                 // marker has been placed, then relabels to "/" for the numerator/
                 // denominator split, then reverts once a new entry starts.
-                val fraSlashShowsSlash = display.contains(",")
+                val fraSlashShowsSlash = !viewModel.metric && display.contains(",")
                 CalculatorRow(
                     modifier = Modifier.weight(1f),
                     buttons = listOf(
                         CarpentryCalcButton.Icon(LightIcons.LIST, onClick = { openToolsMenu("carpentry-calc") }),
                         CarpentryCalcButton.Label("0") { viewModel.inputDigit("0") },
-                        CarpentryCalcButton.Label(
-                            text = if (fraSlashShowsSlash) "/" else "fra",
-                            scale = if (fraSlashShowsSlash) 0.85f else 0.7f,
-                            onClick = if (fraSlashShowsSlash) viewModel::inputSlash else viewModel::inputMixedSeparator,
-                        ),
+                        if (viewModel.metric) {
+                            CarpentryCalcButton.Label(".", onClick = viewModel::inputDecimal)
+                        } else {
+                            CarpentryCalcButton.Label(
+                                text = if (fraSlashShowsSlash) "/" else "fra",
+                                scale = if (fraSlashShowsSlash) 0.85f else 0.7f,
+                                onClick = if (fraSlashShowsSlash) viewModel::inputSlash else viewModel::inputMixedSeparator,
+                            )
+                        },
                         CarpentryCalcButton.Label("=", onClick = viewModel::equals),
                     ),
                 )

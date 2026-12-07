@@ -18,7 +18,7 @@ private val toolOptions = listOf(
 // no-op instead of navigating to itself.
 fun SimpleLightScreen<*>.openToolsMenu(currentKey: String) {
     navigateTo(
-        screenFactory = { OptionsScreen(it, toolOptions) },
+        screenFactory = { OptionsScreen(it, toolOptions, showSettings = true) },
         resultCallback = { key ->
             if (key != currentKey) openTool(key)
         },

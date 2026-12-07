@@ -32,6 +32,8 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
 import com.zacksimpson.measure.data.PendingHistoryResult
+import com.zacksimpson.measure.data.UnitSystem
+import com.zacksimpson.measure.data.UnitSystemSetting
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,10 +68,11 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
     private val _display = MutableStateFlow("0")
     val display: StateFlow<String> = _display.asStateFlow()
 
-    private val _fromUnit = MutableStateFlow(LengthUnit.INCH)
+    private val metricDefault = UnitSystemSetting.current == UnitSystem.METRIC
+    private val _fromUnit = MutableStateFlow(if (metricDefault) LengthUnit.CENTIMETER else LengthUnit.INCH)
     val fromUnit: StateFlow<LengthUnit> = _fromUnit.asStateFlow()
 
-    private val _toUnit = MutableStateFlow(LengthUnit.FOOT)
+    private val _toUnit = MutableStateFlow(if (metricDefault) LengthUnit.METER else LengthUnit.FOOT)
     val toUnit: StateFlow<LengthUnit> = _toUnit.asStateFlow()
 
     // the unit a converted number is in, fixed at the moment it was converted so
