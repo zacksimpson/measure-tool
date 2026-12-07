@@ -31,6 +31,7 @@ import com.thelightphone.sdk.ui.designVerticalPxToSp
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
+import com.zacksimpson.measure.data.PendingHistoryResult
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,10 +45,11 @@ import kotlinx.coroutines.launch
 private const val MAX_DISPLAY_LENGTH = 10
 
 // a plain integer ("12"), a simple fraction ("3/4"), or a mixed number ("12,3/4",
-// "," marking the whole/numerator boundary, see inputMixedSeparator).
+// "," marking the whole/numerator boundary, see inputMixedSeparator). a finished
+// result comes back in as an operand too, with a space there instead of the comma.
 private fun parseFraction(text: String): Fraction {
     val negative = text.startsWith("-")
-    val body = text.removePrefix("-")
+    val body = text.removePrefix("-").replace(' ', ',')
     val commaIndex = body.indexOf(",")
     val whole = if (commaIndex >= 0) body.substring(0, commaIndex).toLongOrNull() ?: 0L else 0L
     val fractionPart = if (commaIndex >= 0) body.substring(commaIndex + 1) else body
@@ -75,10 +77,10 @@ private fun renderEntryDisplay(raw: String): String {
     val newCommaIndex = withoutEmptyWhole.indexOf(",")
     if (newCommaIndex < 0) {
         val rendered = sign + withoutEmptyWhole
-        return if (rendered == "-") "0" else applyFractionGlyphs(rendered)
+        return if (rendered == "-") "0" else rendered
     }
     val whole = withoutEmptyWhole.substring(0, newCommaIndex)
-    val fractionPart = applyFractionGlyphs(withoutEmptyWhole.substring(newCommaIndex + 1))
+    val fractionPart = withoutEmptyWhole.substring(newCommaIndex + 1)
     return sign + joinMixedNumber(whole, fractionPart)
 }
 
@@ -146,6 +148,11 @@ class FractionCalcScreenViewModel(private val historyRepo: CalcHistoryRepository
         startingNewEntry = _display.value == "0"
     }
 
+    fun loadResult(result: String) {
+        _display.value = result
+        startingNewEntry = true
+    }
+
     fun clear() {
         accumulator = null
         pendingOperator = null
@@ -168,13 +175,14 @@ class FractionCalcScreenViewModel(private val historyRepo: CalcHistoryRepository
     fun equals() {
         val operator = pendingOperator ?: return
         val current = parseFraction(_display.value)
+        val expression = "${formatValue(accumulator ?: Fraction(0, 1))} ${operator.symbol} ${renderEntryDisplay(_display.value)}"
         val result = operator.apply(accumulator ?: Fraction(0, 1), current)
         _display.value = formatValue(result)
         accumulator = null
         pendingOperator = null
         startingNewEntry = true
         if (_display.value != "Error") {
-            viewModelScope.launch { historyRepo.record(_display.value) }
+            viewModelScope.launch { historyRepo.record(_display.value, expression, "fraction-calc") }
         }
     }
 
@@ -187,8 +195,8 @@ class FractionCalcScreenViewModel(private val historyRepo: CalcHistoryRepository
         val remainder = abs(reduced.numerator) % reduced.denominator
         val result = when {
             remainder == 0L -> "$sign$whole"
-            whole == 0L -> "$sign${fractionGlyph(remainder, reduced.denominator)}"
-            else -> "$sign${joinMixedNumber(whole.toString(), fractionGlyph(remainder, reduced.denominator))}"
+            whole == 0L -> "$sign$remainder/${reduced.denominator}"
+            else -> "$sign${joinMixedNumber(whole.toString(), "$remainder/${reduced.denominator}")}"
         }
         return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
     }
@@ -203,6 +211,7 @@ class FractionCalcScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): FractionCalcScreenViewModel =
         FractionCalcScreenViewModel(CalcHistoryRepository(lightContext.dataStore))
+            .also { vm -> PendingHistoryResult.take()?.let(vm::loadResult) }
 
     @Composable
     override fun Content() {
@@ -323,7 +332,7 @@ private fun DisplayRow(
             contentAlignment = Alignment.CenterEnd,
         ) {
             Text(
-                text = value,
+                text = styledFractions(value),
                 style = gridTextStyle(),
                 color = LightThemeTokens.colors.content,
                 maxLines = 1,

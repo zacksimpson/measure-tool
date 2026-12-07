@@ -20,18 +20,23 @@ fun SimpleLightScreen<*>.openToolsMenu(currentKey: String) {
     navigateTo(
         screenFactory = { OptionsScreen(it, toolOptions) },
         resultCallback = { key ->
-            if (key == currentKey) return@navigateTo
-            when (key) {
-                "standard" -> navigateTo(screenFactory = { MainScreen(it) })
-                "fraction-calc" -> navigateTo(screenFactory = { FractionCalcScreen(it) })
-                "carpentry-calc" -> navigateTo(screenFactory = { CarpentryCalcScreen(it) })
-                "convert-units" -> navigateTo(screenFactory = { ConvertUnitsScreen(it) })
-                "ruler" -> navigateTo(screenFactory = { RulerScreen(it) })
-                else -> {
-                    val label = toolOptions.first { it.key == key }.label
-                    navigateTo(screenFactory = { UnimplementedScreen(it, "$label: not built yet.") })
-                }
-            }
+            if (key != currentKey) openTool(key)
         },
     )
+}
+
+// opens a tool by its menu key, also how history takes a result back to the
+// calculator it came from.
+fun SimpleLightScreen<*>.openTool(key: String) {
+    when (key) {
+        "standard" -> navigateTo(screenFactory = { MainScreen(it) })
+        "fraction-calc" -> navigateTo(screenFactory = { FractionCalcScreen(it) })
+        "carpentry-calc" -> navigateTo(screenFactory = { CarpentryCalcScreen(it) })
+        "convert-units" -> navigateTo(screenFactory = { ConvertUnitsScreen(it) })
+        "ruler" -> navigateTo(screenFactory = { RulerScreen(it) })
+        else -> {
+            val label = toolOptions.first { it.key == key }.label
+            navigateTo(screenFactory = { UnimplementedScreen(it, "$label: not built yet.") })
+        }
+    }
 }

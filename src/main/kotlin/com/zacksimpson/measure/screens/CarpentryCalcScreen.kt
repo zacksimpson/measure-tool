@@ -30,6 +30,7 @@ import com.thelightphone.sdk.ui.designVerticalPxToSp
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
+import com.zacksimpson.measure.data.PendingHistoryResult
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,9 +64,12 @@ private fun parseInchesFraction(text: String): Fraction {
     return Fraction(whole * denominator + numerator, denominator)
 }
 
+// a finished result comes back in as an operand too, with a trailing unit mark and a
+// space where a typed entry has the comma, so those are normalized away first.
 private fun parseFraction(text: String): Fraction {
-    val negative = text.startsWith("-")
-    val body = text.removePrefix("-")
+    val plain = text.replace(Regex("\\s*(in|ft)[²³]$"), "").removeSuffix("\"").replace(' ', ',')
+    val negative = plain.startsWith("-")
+    val body = plain.removePrefix("-")
     val feetIndex = body.indexOf("'")
     val feet = if (feetIndex >= 0) body.substring(0, feetIndex).toLongOrNull() ?: 0L else 0L
     val inches = parseInchesFraction(if (feetIndex >= 0) body.substring(feetIndex + 1) else body)
@@ -92,10 +96,10 @@ private fun renderEntryDisplay(raw: String): String {
     val newCommaIndex = withoutEmptyWhole.indexOf(",")
     if (newCommaIndex < 0) {
         val rendered = sign + withoutEmptyWhole
-        return if (rendered == "-") "0" else applyFractionGlyphs(rendered)
+        return if (rendered == "-") "0" else rendered
     }
     val whole = withoutEmptyWhole.substring(0, newCommaIndex)
-    val fractionPart = applyFractionGlyphs(withoutEmptyWhole.substring(newCommaIndex + 1))
+    val fractionPart = withoutEmptyWhole.substring(newCommaIndex + 1)
     return sign + joinMixedNumber(whole, fractionPart)
 }
 
@@ -207,6 +211,14 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         startingNewEntry = _display.value == "0"
     }
 
+    // shows a past result the way a fresh answer would sit, ready to carry on from.
+    // no unit marks at all means a plain number or ratio, so no unit gets added.
+    fun loadResult(result: String) {
+        _display.value = result
+        _isRatio.value = result.none { it in "'\"²³" }
+        startingNewEntry = true
+    }
+
     fun clear() {
         accumulator = null
         accumulatorDimension = 1
@@ -232,6 +244,8 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
     fun equals() {
         val operator = pendingOperator ?: return
         val current = parseFraction(_display.value)
+        val expression = "${formatValue(accumulator ?: Fraction(0, 1), accumulatorDimension)} " +
+            "${operator.symbol} ${renderDisplay(_display.value, _isRatio.value)}"
         val result = operator.apply(accumulator ?: Fraction(0, 1), current)
         val dimension = dimensionAfter(operator, accumulatorDimension)
         lastResult = result
@@ -243,7 +257,7 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         pendingOperator = null
         startingNewEntry = true
         if (_display.value != "Error") {
-            viewModelScope.launch { historyRepo.record(_display.value) }
+            viewModelScope.launch { historyRepo.record(_display.value, expression, "carpentry-calc") }
         }
     }
 
@@ -291,8 +305,8 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
             val remainder = abs(reduced.numerator) % reduced.denominator
             val result = when {
                 remainder == 0L -> "$sign$whole"
-                whole == 0L -> "$sign${fractionGlyph(remainder, reduced.denominator)}"
-                else -> "$sign${joinMixedNumber(whole.toString(), fractionGlyph(remainder, reduced.denominator))}"
+                whole == 0L -> "$sign$remainder/${reduced.denominator}"
+                else -> "$sign${joinMixedNumber(whole.toString(), "$remainder/${reduced.denominator}")}"
             }
             return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
         }
@@ -316,8 +330,8 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
             val suffix = " " + if (useFeet) footUnit else inchUnit
             val result = when {
                 scaledRemainder == 0L -> "$sign$whole$suffix"
-                whole == 0L -> "$sign${fractionGlyph(scaledRemainder, scaled.denominator)}$suffix"
-                else -> "$sign${joinMixedNumber(whole.toString(), fractionGlyph(scaledRemainder, scaled.denominator))}$suffix"
+                whole == 0L -> "$sign$scaledRemainder/${scaled.denominator}$suffix"
+                else -> "$sign${joinMixedNumber(whole.toString(), "$scaledRemainder/${scaled.denominator}")}$suffix"
             }
             return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
         }
@@ -334,8 +348,8 @@ class CarpentryCalcScreenViewModel(private val historyRepo: CalcHistoryRepositor
         val result = when {
             remainder == 0L && inchesWhole == 0L && feet > 0 -> "$sign$feetPrefix"
             remainder == 0L -> "$sign$feetPrefix$inchesWhole\""
-            inchesWhole == 0L -> "$sign$feetPrefix${fractionGlyph(remainder, reduced.denominator)}\""
-            else -> "$sign${joinMixedNumber("$feetPrefix$inchesWhole", fractionGlyph(remainder, reduced.denominator))}\""
+            inchesWhole == 0L -> "$sign$feetPrefix$remainder/${reduced.denominator}\""
+            else -> "$sign${joinMixedNumber("$feetPrefix$inchesWhole", "$remainder/${reduced.denominator}")}\""
         }
         return if (result.length <= MAX_DISPLAY_LENGTH) result else "Error"
     }
@@ -349,6 +363,7 @@ class CarpentryCalcScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): CarpentryCalcScreenViewModel =
         CarpentryCalcScreenViewModel(CalcHistoryRepository(lightContext.dataStore))
+            .also { vm -> PendingHistoryResult.take()?.let(vm::loadResult) }
 
     @Composable
     override fun Content() {
@@ -479,7 +494,7 @@ private fun DisplayRow(
             contentAlignment = Alignment.CenterEnd,
         ) {
             Text(
-                text = value,
+                text = styledFractions(value),
                 style = gridTextStyle(),
                 color = LightThemeTokens.colors.content,
                 maxLines = 1,

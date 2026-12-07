@@ -11,15 +11,17 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class CalcHistoryEntry(val result: String)
+data class CalcHistoryEntry(val result: String, val expression: String = "", val tool: String = "")
 
 private val HISTORY_KEY = stringPreferencesKey("calc_history")
-private const val MAX_HISTORY = 6
+private const val MAX_HISTORY = 30
 
-// shared across every calculator screen (Main, Fraction Calc, Convert Units), so
-// switching tools mid-measurement still shows one combined recent-results log.
-// capped at 6, most recent first, matching the item count OptionsScreen's no-scroll
-// layout is already tuned for.
+// tolerate fields from older or newer builds instead of treating them as corrupt.
+private val json = Json { ignoreUnknownKeys = true }
+
+// shared across every calculator screen, so switching tools mid-measurement still
+// shows one combined recent-results log. most recent first, capped so the stored
+// list stays small.
 class CalcHistoryRepository(private val dataStore: DataStore<Preferences>) {
 
     private val serializer = ListSerializer(CalcHistoryEntry.serializer())
@@ -28,15 +30,17 @@ class CalcHistoryRepository(private val dataStore: DataStore<Preferences>) {
         prefs[HISTORY_KEY]?.let(::decode) ?: emptyList()
     }
 
-    suspend fun record(result: String) {
+    suspend fun record(result: String, expression: String = "", tool: String = "") {
         dataStore.edit { prefs ->
             val current = prefs[HISTORY_KEY]?.let(::decode) ?: emptyList()
-            val updated = (listOf(CalcHistoryEntry(result)) + current).take(MAX_HISTORY)
-            prefs[HISTORY_KEY] = Json.encodeToString(serializer, updated)
+            // an operand that overflowed to "Error" makes the expression meaningless
+            val shownExpression = if ("Error" in expression) "" else expression
+            val updated = (listOf(CalcHistoryEntry(result, shownExpression, tool)) + current).take(MAX_HISTORY)
+            prefs[HISTORY_KEY] = json.encodeToString(serializer, updated)
         }
     }
 
     // a corrupt or unreadable value just means an empty history, not a crash.
     private fun decode(raw: String): List<CalcHistoryEntry> =
-        runCatching { Json.decodeFromString(serializer, raw) }.getOrDefault(emptyList())
+        runCatching { json.decodeFromString(serializer, raw) }.getOrDefault(emptyList())
 }

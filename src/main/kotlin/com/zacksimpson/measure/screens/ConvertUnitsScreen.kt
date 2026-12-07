@@ -31,6 +31,7 @@ import com.thelightphone.sdk.ui.designVerticalPxToSp
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
+import com.zacksimpson.measure.data.PendingHistoryResult
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -126,6 +127,15 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
         if (startingNewEntry) _resultUnit.value = null
     }
 
+    // a past result is "number unit", put back as a finished conversion in that unit.
+    fun loadResult(result: String) {
+        val number = result.substringBeforeLast(' ')
+        val unit = LengthUnit.values().firstOrNull { it.shortLabel == result.substringAfterLast(' ') }
+        _display.value = number
+        _resultUnit.value = unit
+        startingNewEntry = true
+    }
+
     fun clear() {
         startingNewEntry = true
         _resultUnit.value = null
@@ -135,12 +145,14 @@ class ConvertUnitsScreenViewModel(private val historyRepo: CalcHistoryRepository
     fun convert() {
         val value = _display.value.toDoubleOrNull() ?: 0.0
         val source = _resultUnit.value ?: _fromUnit.value
+        val expression = "${_display.value} ${source.shortLabel}"
         val meters = value * source.metersPerUnit
         _display.value = formatValue(meters / _toUnit.value.metersPerUnit)
         _resultUnit.value = if (_display.value == "Error") null else _toUnit.value
         startingNewEntry = true
         if (_display.value != "Error") {
-            viewModelScope.launch { historyRepo.record(_display.value) }
+            val result = "${_display.value} ${_toUnit.value.shortLabel}"
+            viewModelScope.launch { historyRepo.record(result, expression, "convert-units") }
         }
     }
 
@@ -171,6 +183,7 @@ class ConvertUnitsScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): ConvertUnitsScreenViewModel =
         ConvertUnitsScreenViewModel(CalcHistoryRepository(lightContext.dataStore))
+            .also { vm -> PendingHistoryResult.take()?.let(vm::loadResult) }
 
     private val unitOptions = LengthUnit.entries.map { ViewOption(it.name, it.fullName) }
 

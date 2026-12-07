@@ -30,6 +30,7 @@ import com.thelightphone.sdk.ui.designVerticalPxToSp
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import com.zacksimpson.measure.data.CalcHistoryRepository
+import com.zacksimpson.measure.data.PendingHistoryResult
 import com.zacksimpson.measure.screens.ResultActionsScreen
 import com.zacksimpson.measure.screens.openToolsMenu
 import kotlin.math.abs
@@ -42,11 +43,11 @@ import kotlinx.coroutines.launch
 // switching to exponent notation, so a number can never overflow or wrap.
 private const val MAX_DISPLAY_LENGTH = 10
 
-enum class Operator {
-    ADD,
-    SUBTRACT,
-    MULTIPLY,
-    DIVIDE;
+enum class Operator(val symbol: String) {
+    ADD("+"),
+    SUBTRACT("-"),
+    MULTIPLY("×"),
+    DIVIDE("÷");
 
     fun apply(a: Double, b: Double): Double = when (this) {
         ADD -> a + b
@@ -106,6 +107,11 @@ class MainScreenViewModel(private val historyRepo: CalcHistoryRepository) : Ligh
         startingNewEntry = _display.value == "0"
     }
 
+    fun loadResult(result: String) {
+        _display.value = result
+        startingNewEntry = true
+    }
+
     fun clear() {
         accumulator = null
         pendingOperator = null
@@ -128,13 +134,14 @@ class MainScreenViewModel(private val historyRepo: CalcHistoryRepository) : Ligh
     fun equals() {
         val operator = pendingOperator ?: return
         val current = _display.value.toDoubleOrNull() ?: 0.0
+        val expression = "${formatValue(accumulator ?: 0.0)} ${operator.symbol} ${_display.value}"
         val result = operator.apply(accumulator ?: 0.0, current)
         _display.value = formatValue(result)
         accumulator = null
         pendingOperator = null
         startingNewEntry = true
         if (_display.value != "Error") {
-            viewModelScope.launch { historyRepo.record(_display.value) }
+            viewModelScope.launch { historyRepo.record(_display.value, expression, "standard") }
         }
     }
 
@@ -165,6 +172,7 @@ class MainScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): MainScreenViewModel =
         MainScreenViewModel(CalcHistoryRepository(lightContext.dataStore))
+            .also { vm -> PendingHistoryResult.take()?.let(vm::loadResult) }
 
     @Composable
     override fun Content() {
