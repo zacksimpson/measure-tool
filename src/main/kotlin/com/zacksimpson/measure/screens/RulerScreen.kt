@@ -27,13 +27,13 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 
-// draws in raw device pixels off the panel's actual reported physical density, not
-// Compose's dp/density bucket (480dpi -> 3.0x), which on this hardware is a rounded
-// UI-scaling value and doesn't match the true pixel pitch (measured via adb dumpsys
-// display on an LP3: yDpi=321.387). LocalContext is sandboxed off in Light SDK apps,
-// so this is hardcoded rather than read at runtime, same as targeting one fixed panel.
+// draws in raw device pixels at the panel's real pixel density, not Compose's dp
+// bucket. the system reports yDpi 321 but that doesn't match a tape measure, so this
+// is calibrated by hand: 899px from the 0 tick measured 2 3/16" on a tape.
+// LocalContext is sandboxed off in Light SDK apps, so this is hardcoded, same as
+// targeting one fixed panel.
 // metric on the left (mm, cm labeled), imperial on the right (1/16", in labeled).
-private const val PHYSICAL_Y_DPI = 321.387f
+private const val PHYSICAL_Y_DPI = 410.7f
 
 // both ends have a 60px-radius hardware corner clip (see dumpsys display), so ticks
 // stop short of it on both ends instead of reserving a bottom bar's fixed height.
