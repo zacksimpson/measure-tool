@@ -1,6 +1,6 @@
 # Measure
 
-A handy multi-tool and construction calculator for taking measurements on the Light Phone III.
+A handy multi-tool and construction calculator for taking measurements on the Light Phone III. Works with both metric and imperial units.
 
 Built on the [Light SDK](https://github.com/lightphone/light-sdk).
 
